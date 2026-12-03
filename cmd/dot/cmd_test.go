@@ -303,3 +303,43 @@ func TestPushSetsUpstreamOnFirstPush(t *testing.T) {
 		t.Error("nothing should be left unpushed")
 	}
 }
+
+// TestSyncRootDryRunScopesToModules pins that `sync <module> --dry-run` only
+// reports changes under the selected modules, matching what a real run stages.
+func TestSyncRootDryRunScopesToModules(t *testing.T) {
+	repo := t.TempDir()
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", repo}, args...)...)
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	git("init", "-q")
+	git("commit", "-q", "--allow-empty", "-m", "first")
+	for _, dir := range []string{"alpha", "beta"} {
+		if err := os.MkdirAll(filepath.Join(repo, dir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(repo, "alpha", "f"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := gitops.ChangedPaths(repo, "beta"); len(got) != 0 {
+		t.Errorf("ChangedPaths(beta) = %v, want none", got)
+	}
+	if synced, err := syncRoot(repo, []string{"beta"}, "", true); synced || err != nil {
+		t.Errorf("dry run for clean module: synced=%v err=%v, want false, nil", synced, err)
+	}
+	if synced, err := syncRoot(repo, []string{"alpha"}, "", true); !synced || err != nil {
+		t.Errorf("dry run for dirty module: synced=%v err=%v, want true, nil", synced, err)
+	}
+	if synced, err := syncRoot(repo, nil, "", true); !synced || err != nil {
+		t.Errorf("dry run for whole repo: synced=%v err=%v, want true, nil", synced, err)
+	}
+	if got := gitops.ChangedPaths(repo); len(got) != 1 || got[0] != "alpha/" {
+		t.Errorf("dry run should leave the tree untouched, ChangedPaths = %v", got)
+	}
+}

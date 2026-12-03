@@ -20,7 +20,8 @@ type syncOptions struct {
 
 type syncPlan struct {
 	submodulePaths []string
-	stagePaths     []string
+	// pathspecs limit what the dotfiles repo commits; nil means everything.
+	pathspecs []string
 }
 
 func syncCmd() *cobra.Command {
@@ -62,7 +63,7 @@ func runSync(opts syncOptions, args []string) error {
 		anySynced = anySynced || synced
 	}
 
-	synced, err := syncRoot(dotfilesDir, plan.stagePaths, opts.message, opts.dryRun)
+	synced, err := syncRoot(dotfilesDir, plan.pathspecs, opts.message, opts.dryRun)
 	if err != nil {
 		return err
 	}
@@ -74,10 +75,7 @@ func runSync(opts syncOptions, args []string) error {
 
 func planSync(dotfilesDir string, modules []config.Module, args []string) (syncPlan, error) {
 	if len(args) == 0 {
-		return syncPlan{
-			submodulePaths: gitops.Submodules(dotfilesDir),
-			stagePaths:     []string{"-A"},
-		}, nil
+		return syncPlan{submodulePaths: gitops.Submodules(dotfilesDir)}, nil
 	}
 
 	selected, err := resolveModuleArgs(modules, args)
@@ -85,10 +83,10 @@ func planSync(dotfilesDir string, modules []config.Module, args []string) (syncP
 		return syncPlan{}, err
 	}
 
-	plan := syncPlan{stagePaths: make([]string, 0, len(selected))}
+	plan := syncPlan{pathspecs: make([]string, 0, len(selected))}
 	for _, mod := range selected {
 		plan.submodulePaths = append(plan.submodulePaths, mod.SubmodulePaths...)
-		plan.stagePaths = append(plan.stagePaths, mod.Name)
+		plan.pathspecs = append(plan.pathspecs, mod.Name)
 	}
 	return plan, nil
 }
@@ -155,23 +153,24 @@ func syncRepo(path, name, message string, dryRun bool) (bool, error) {
 	return synced || pushed, err
 }
 
-// syncRoot stages the given paths in the dotfiles repo, then commits and pushes.
-func syncRoot(dotfilesDir string, stagePaths []string, message string, dryRun bool) (bool, error) {
+// syncRoot stages the changes under pathspecs (nil: the whole repo) in the
+// dotfiles repo, then commits and pushes.
+func syncRoot(dotfilesDir string, pathspecs []string, message string, dryRun bool) (bool, error) {
 	synced := false
 
-	if gitops.IsDirty(dotfilesDir) {
+	if changed := gitops.ChangedPaths(dotfilesDir, pathspecs...); len(changed) > 0 {
 		if _, err := gitops.CurrentBranch(dotfilesDir); err != nil {
 			return false, fmt.Errorf("dotfiles repo has changes but is on a detached HEAD; check out a branch first")
 		}
 		if dryRun {
 			msg := message
 			if msg == "" {
-				msg = syncMessage(gitops.ChangedPaths(dotfilesDir))
+				msg = syncMessage(changed)
 			}
 			tui.Info("dotfiles: would commit (%s)", msg)
 			synced = true
 		} else {
-			if err := gitops.Add(dotfilesDir, stagePaths...); err != nil {
+			if err := gitops.Add(dotfilesDir, append([]string{"-A", "--"}, pathspecs...)...); err != nil {
 				return false, fmt.Errorf("dotfiles: stage: %w", err)
 			}
 			if gitops.HasStaged(dotfilesDir) {

@@ -417,10 +417,12 @@ func StagedPaths(path string) []string {
 }
 
 // ChangedPaths returns the repo-relative paths with any pending change — staged,
-// unstaged, or untracked — at path, i.e. what `git add -A` would stage. Used to
-// preview a commit message before staging (e.g. in a dry run).
-func ChangedPaths(path string) []string {
-	out, err := exec.Command("git", "-C", path, "status", "--porcelain").Output()
+// unstaged, or untracked — at path, i.e. what `git add -A` would stage. Pathspecs
+// limit the result to those paths; none means the whole repo. Used to preview a
+// commit before staging (e.g. in a dry run).
+func ChangedPaths(path string, pathspecs ...string) []string {
+	args := append([]string{"-C", path, "status", "--porcelain", "--"}, pathspecs...)
+	out, err := exec.Command("git", args...).Output()
 	if err != nil {
 		return nil
 	}
