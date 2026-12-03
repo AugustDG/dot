@@ -343,3 +343,50 @@ func TestSyncRootDryRunScopesToModules(t *testing.T) {
 		t.Errorf("dry run should leave the tree untouched, ChangedPaths = %v", got)
 	}
 }
+
+// TestSyncRootCommitsOnlySelectedModules pins that `sync <module>` leaves
+// changes already staged in other modules out of its commit.
+func TestSyncRootCommitsOnlySelectedModules(t *testing.T) {
+	repo := t.TempDir()
+	git := func(args ...string) string {
+		t.Helper()
+		out, err := exec.Command("git", append([]string{"-C", repo}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	// syncRoot commits through gitops, so the identity goes in the env.
+	t.Setenv("GIT_AUTHOR_NAME", "t")
+	t.Setenv("GIT_AUTHOR_EMAIL", "t@t")
+	t.Setenv("GIT_COMMITTER_NAME", "t")
+	t.Setenv("GIT_COMMITTER_EMAIL", "t@t")
+	git("init", "-q")
+	git("commit", "-q", "--allow-empty", "-m", "first")
+	for _, dir := range []string{"alpha", "beta"} {
+		if err := os.MkdirAll(filepath.Join(repo, dir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(repo, dir, "f"), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git("add", "beta/f")
+
+	if synced, err := syncRoot(repo, []string{"alpha"}, "", false); !synced || err != nil {
+		t.Fatalf("sync alpha: synced=%v err=%v", synced, err)
+	}
+	if got := git("show", "--name-only", "--format=", "HEAD"); got != "alpha/f" {
+		t.Errorf("commit holds %q, want only alpha/f", got)
+	}
+	if got := git("diff", "--cached", "--name-only"); got != "beta/f" {
+		t.Errorf("beta/f should stay staged, index has %q", got)
+	}
+
+	if synced, err := syncRoot(repo, nil, "", false); !synced || err != nil {
+		t.Fatalf("sync all: synced=%v err=%v", synced, err)
+	}
+	if got := git("status", "--porcelain"); got != "" {
+		t.Errorf("whole-repo sync should leave a clean tree, status: %q", got)
+	}
+}

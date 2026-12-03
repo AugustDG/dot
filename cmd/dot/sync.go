@@ -173,12 +173,12 @@ func syncRoot(dotfilesDir string, pathspecs []string, message string, dryRun boo
 			if err := gitops.Add(dotfilesDir, append([]string{"-A", "--"}, pathspecs...)...); err != nil {
 				return false, fmt.Errorf("dotfiles: stage: %w", err)
 			}
-			if gitops.HasStaged(dotfilesDir) {
+			if gitops.HasStaged(dotfilesDir, pathspecs...) {
 				msg := message
 				if msg == "" {
-					msg = syncMessage(gitops.StagedPaths(dotfilesDir))
+					msg = syncMessage(gitops.StagedPaths(dotfilesDir, pathspecs...))
 				}
-				if err := gitops.Commit(dotfilesDir, msg); err != nil {
+				if err := gitops.Commit(dotfilesDir, msg, pathspecs...); err != nil {
 					return false, fmt.Errorf("dotfiles: commit: %w", err)
 				}
 				tui.OK("dotfiles: committed (%s)", msg)

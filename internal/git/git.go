@@ -400,16 +400,19 @@ func Add(path string, specs ...string) error {
 	return runGit(append([]string{"-C", path, "add"}, specs...)...)
 }
 
-// HasStaged reports whether the index at path differs from HEAD.
-func HasStaged(path string) bool {
-	return exec.Command("git", "-C", path, "diff", "--cached", "--quiet").Run() != nil
+// HasStaged reports whether the index at path differs from HEAD. Pathspecs
+// limit the check to those paths; none means the whole repo.
+func HasStaged(path string, pathspecs ...string) bool {
+	args := append([]string{"-C", path, "diff", "--cached", "--quiet", "--"}, pathspecs...)
+	return exec.Command("git", args...).Run() != nil
 }
 
 // StagedPaths returns the repo-relative paths staged for commit (index vs HEAD)
-// at path. Used to summarise what a commit will contain. Empty on error or when
-// nothing is staged.
-func StagedPaths(path string) []string {
-	out, err := exec.Command("git", "-C", path, "diff", "--cached", "--name-only").Output()
+// at path, limited to pathspecs when given. Used to summarise what a commit will
+// contain. Empty on error or when nothing is staged.
+func StagedPaths(path string, pathspecs ...string) []string {
+	args := append([]string{"-C", path, "diff", "--cached", "--name-only", "--"}, pathspecs...)
+	out, err := exec.Command("git", args...).Output()
 	if err != nil {
 		return nil
 	}
@@ -451,8 +454,10 @@ func splitLines(s string) []string {
 	return out
 }
 
-func Commit(path, message string) error {
-	return runGit("-C", path, "commit", "-m", message)
+// Commit records the staged changes at path. Pathspecs limit the commit to
+// those paths, leaving anything else staged as it is; none commits everything.
+func Commit(path, message string, pathspecs ...string) error {
+	return runGit(append([]string{"-C", path, "commit", "-m", message, "--"}, pathspecs...)...)
 }
 
 func Push(path string) error {
