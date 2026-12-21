@@ -124,6 +124,18 @@ func Pull(path string) error {
 	return runGit("-C", path, "pull", "--ff-only")
 }
 
+// Discard drops the uncommitted changes to tracked files at path, staged or
+// not, including those inside submodules, which go back to their recorded
+// commit. Untracked files stay. Pathspecs limit it to those paths; none means
+// the whole repo.
+func Discard(path string, pathspecs ...string) error {
+	if len(pathspecs) == 0 {
+		pathspecs = []string{":/"}
+	}
+	args := append([]string{"-C", path, "restore", "--recurse-submodules", "--source=HEAD", "--staged", "--worktree", "--"}, pathspecs...)
+	return runGit(args...)
+}
+
 func PullSubmodule(path string) error {
 	return Pull(path)
 }

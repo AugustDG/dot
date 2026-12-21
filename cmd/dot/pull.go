@@ -12,7 +12,13 @@ import (
 	"github.com/spf13/cobra"
 )
 
+type pullOptions struct {
+	discard bool
+}
+
 func pullCmd() *cobra.Command {
+	opts := pullOptions{}
+
 	cmd := &cobra.Command{
 		Use:   "pull [modules...]",
 		Short: "Pull the dotfiles repo, check out recorded submodule commits, and re-stow",
@@ -20,17 +26,21 @@ func pullCmd() *cobra.Command {
 			"the recorded commit, then re-stows the affected modules so new files are\n" +
 			"linked. With no arguments, re-stows all currently-installed modules.\n" +
 			"Submodules land on the commits the repo records, not their upstream latest;\n" +
-			"use `dot bump` for that.",
+			"use `dot bump` for that. --discard first drops uncommitted changes to\n" +
+			"tracked files in the named modules (with none, the whole repo) and their\n" +
+			"submodules; untracked files stay.",
 		Args:              cobra.ArbitraryArgs,
 		ValidArgsFunction: moduleNameCompletion,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runPull(args)
+			return runPull(opts, args)
 		},
 	}
+
+	cmd.Flags().BoolVar(&opts.discard, "discard", false, "Drop uncommitted changes to tracked files before pulling")
 	return cmd
 }
 
-func runPull(args []string) error {
+func runPull(opts pullOptions, args []string) error {
 	dotfilesDir := platform.DotfilesDir()
 	homeDir := platform.HomeDir()
 
@@ -45,6 +55,8 @@ func runPull(args []string) error {
 	// installed now, but would look "not stowed" afterwards (the new leaf has no
 	// link yet), so re-stowing it post-pull is exactly what links the new file.
 	var targetNames []string
+	// discardPaths limit --discard to the named modules; nil means the whole repo.
+	var discardPaths []string
 	if len(args) > 0 {
 		named, err := resolveModuleArgs(modules, args)
 		if err != nil {
@@ -53,6 +65,7 @@ func runPull(args []string) error {
 		for _, mod := range named {
 			targetNames = append(targetNames, mod.Name)
 		}
+		discardPaths = targetNames
 	} else {
 		for _, mod := range modules {
 			if mod.IsStowed {
@@ -61,10 +74,18 @@ func runPull(args []string) error {
 		}
 	}
 
-	tasks := []tui.Task{
-		{Title: "Pull dotfiles repo", Run: func(context.Context) error { return gitops.Pull(dotfilesDir) }},
-		{Title: "Sync submodules", Run: func(context.Context) error { return gitops.SyncSubmodules(dotfilesDir) }},
+	var tasks []tui.Task
+	if opts.discard {
+		tasks = append(tasks, tui.Task{
+			Title: "Discard local changes",
+			Run:   func(context.Context) error { return gitops.Discard(dotfilesDir, discardPaths...) },
+			Fatal: true,
+		})
 	}
+	tasks = append(tasks,
+		tui.Task{Title: "Pull dotfiles repo", Run: func(context.Context) error { return gitops.Pull(dotfilesDir) }},
+		tui.Task{Title: "Sync submodules", Run: func(context.Context) error { return gitops.SyncSubmodules(dotfilesDir) }},
+	)
 	for _, name := range targetNames {
 		name := name
 		tasks = append(tasks, tui.Task{

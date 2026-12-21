@@ -78,6 +78,7 @@ dot clean [--dry-run]              # Remove symlinks left by deleted files
 
 ```bash
 dot pull [modules...]              # git pull, update submodules, re-stow linked modules
+dot pull [modules...] --discard    # Drop local edits to tracked files first, then pull
 dot bump [modules...]              # Move submodules to their upstream HEAD, re-stow
 dot sync [modules...] -m "msg"     # Commit and push, submodules first
 dot sync --dry-run                 # Show what would be committed and pushed

@@ -145,3 +145,54 @@ func runGitCommand(t *testing.T, dir string, args ...string) {
 		t.Fatalf("git %v: %v: %s", args, err, out)
 	}
 }
+
+// TestDiscardScopesToPathsAndKeepsUntracked pins that Discard drops staged,
+// unstaged and submodule edits under its pathspecs, and leaves edits elsewhere
+// and untracked files alone.
+func TestDiscardScopesToPathsAndKeepsUntracked(t *testing.T) {
+	repo, submodulePath := setupSubmoduleRepo(t)
+	write := func(rel, content string) {
+		t.Helper()
+		full := filepath.Join(repo, rel)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(rel string) string {
+		t.Helper()
+		b, err := os.ReadFile(filepath.Join(repo, rel))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	write("app/a.conf", "a")
+	write("other/b.conf", "b")
+	runGitCommand(t, repo, "add", ".")
+	runGitCommand(t, repo, "commit", "-qm", "files")
+
+	write("app/a.conf", "edited")
+	runGitCommand(t, repo, "add", "app/a.conf")
+	write(filepath.Join(submodulePath, "sub.conf"), "edited")
+	write("other/b.conf", "edited")
+	write("app/new.conf", "new")
+
+	if err := Discard(repo, "app"); err != nil {
+		t.Fatal(err)
+	}
+	if got := read("app/a.conf"); got != "a" {
+		t.Errorf("staged edit under app: got %q, want %q", got, "a")
+	}
+	if got := read(filepath.Join(submodulePath, "sub.conf")); got != "submodule" {
+		t.Errorf("submodule edit under app: got %q, want %q", got, "submodule")
+	}
+	if got := read("other/b.conf"); got != "edited" {
+		t.Errorf("edit outside app: got %q, want it kept", got)
+	}
+	if got := read("app/new.conf"); got != "new" {
+		t.Errorf("untracked file: got %q, want it kept", got)
+	}
+}
