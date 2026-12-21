@@ -390,3 +390,36 @@ func TestSyncRootCommitsOnlySelectedModules(t *testing.T) {
 		t.Errorf("whole-repo sync should leave a clean tree, status: %q", got)
 	}
 }
+
+// TestSyncRepoSkipsUnpopulatedSubmodule pins that sync passes over a submodule
+// never checked out on this machine, whose empty folder git resolves to the
+// dirty superproject.
+func TestSyncRepoSkipsUnpopulatedSubmodule(t *testing.T) {
+	root := t.TempDir()
+	sub := filepath.Join(root, "sub")
+	super := filepath.Join(root, "super")
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-c", "protocol.file.allow=always"}, args...)...)
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	git("init", "-q", sub)
+	git("-C", sub, "commit", "-q", "--allow-empty", "-m", "first")
+	git("init", "-q", super)
+	git("-C", super, "submodule", "add", "-q", sub, "mod")
+	git("-C", super, "commit", "-q", "-m", "add mod")
+	git("-C", super, "submodule", "deinit", "-q", "-f", "mod")
+	if err := os.WriteFile(filepath.Join(super, "f"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if synced, err := syncRepo(filepath.Join(super, "mod"), "mod", "", false); synced || err != nil {
+		t.Fatalf("unpopulated submodule: synced=%v err=%v, want false, nil", synced, err)
+	}
+	if got := gitops.StagedPaths(super); len(got) != 0 {
+		t.Errorf("superproject should have nothing staged, got %v", got)
+	}
+}

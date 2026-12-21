@@ -93,8 +93,12 @@ func planSync(dotfilesDir string, modules []config.Module, args []string) (syncP
 
 // syncRepo commits and pushes the repo at path, recursing into its own
 // submodules first so every pointer bump references an already-pushed commit.
-// Returns whether anything was (or would be) committed or pushed.
+// Returns whether anything was (or would be) committed or pushed. A submodule
+// that was never checked out on this machine has nothing to sync and is skipped.
 func syncRepo(path, name, message string, dryRun bool) (bool, error) {
+	if !gitops.IsPopulated(path) {
+		return false, nil
+	}
 	synced := false
 	for _, submodulePath := range gitops.Submodules(path) {
 		subSynced, err := syncRepo(

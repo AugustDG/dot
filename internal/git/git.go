@@ -89,16 +89,22 @@ func InitSubmodules(dotfilesDir string, modulePaths []string) error {
 	return nil
 }
 
+// IsPopulated reports whether the submodule at path has been checked out: its
+// .git file or directory exists. An unpopulated submodule is an empty folder
+// that git commands run inside resolve to the superproject.
+func IsPopulated(path string) bool {
+	_, err := os.Stat(filepath.Join(path, ".git"))
+	return err == nil
+}
+
 func SubmoduleStatus(dotfilesDir, path string) (string, error) {
 	fullPath := path
 	if !strings.HasPrefix(path, "/") {
 		fullPath = dotfilesDir + "/" + path
 	}
 
-	if _, err := os.Stat(fullPath + "/.git"); os.IsNotExist(err) {
+	if !IsPopulated(fullPath) {
 		return "not-init", nil
-	} else if err != nil {
-		return "", err
 	}
 
 	cmd := exec.Command("git", "-C", fullPath, "status", "--porcelain")
